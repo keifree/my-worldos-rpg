@@ -1,36 +1,41 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# WorldOS // ローカル動作 AIシミュレーション・テキストRPG
 
-## Getting Started
+ローカル環境（`localhost`）のみで完結し、外部クラウドDBを使わず `./data/` 配下のローカルJSONファイルで「世界観設定」と「セーブデータ（世界状態）」を管理する WorldOS 風AIシミュレーション・テキストRPGです。
 
-First, run the development server:
+## 主な特徴
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+- **1ターン＝1APIリクエスト設計**: `@google/genai` の Structured Outputs（`response_format` JSON Schema）により、物語描写・選択肢3件・更新された世界状態・ワールドニュース・ターン要約を単一リクエストで取得します。
+- **トークン最適化（コンテキスト制御）**: プロンプトには「世界観データ」「現在の世界状態」「過去ターン要約（直近15件）」「直近3ターンの詳細ログ」「今回の行動」のみを送信し、履歴肥大によるトークン爆発を防ぎます。
+- **複数セーブスロット対応**: `./data/slots/<slotId>/` 配下にスロットごとの `lore.json` と `save.json` を独立保存し、別々の世界線・シナリオを並行進行できます（旧 `./data/world_lore.json` / `./data/save_slot_1.json` からの自動移行にも対応）。
+- **AI シナリオジェネレーター**: テーマ・主人公イメージ・文体を入力するだけで、Gemini API が新しい世界観と Turn 1 の初期状態を自動構築し、新規スロットとして即プレイ開始できます。
+- **3カラム・ダッシュボードUI**:
+  - 左カラム（25%）: 日時・現在地・主人公リソース・スキル・勢力関係ゲージ・アクティブフラグ
+  - 中央カラム（50%）: 物語ログ（自動スクロール追従）・3つの行動選択肢・自由入力フォーム
+  - 右カラム（25%）: ワールドニュース＆SNS反応タイムライン・長期記憶タブ・スロット一覧/切替タブ・セーブ管理（出力/読込/初期化）・ロアブック編集モーダル
+
+## セットアップ手順
+
+1. `.env.example` をコピーして `.env.local` を作成し、Google AI Studio で取得した API キーを設定します。
+
+```env
+GEMINI_API_KEY=your_api_key_here
+# 使用モデル（省略時は gemini-4-hydrogen、必要に応じて変更可能）
+GEMINI_MODEL=gemini-4-hydrogen
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+2. 依存パッケージをインストールして開発サーバーを起動します。
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+```bash
+npm install
+npm run dev
+```
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+3. ブラウザで `http://localhost:3000` を開きます。初回アクセス時に `./data/slots.json` と初期スロットデータが自動生成されます。
 
-## Learn More
+## プライベート GitHub リポジトリで別PCと同期する方法
 
-To learn more about Next.js, take a look at the following resources:
+`.env.local` は `.gitignore` により除外されているため API キーは安全に保たれ、`./data/` 配下のセーブデータはそのまま同期できます。
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+1. **初回のみ（メインPC）**: GitHub で **Private** リポジトリを作成し、このフォルダをコミット＆プッシュします。
+2. **別PCで初回起動**: `git clone <リポジトリURL>` 後、`npm install` と `.env.local` の作成を行い、`npm run dev` で起動します。
+3. **プレイ後の同期**: 遊んだ側のPCで `git add data/ && git commit -m "save" && git push`、遊ぶ前のPCで `git pull` を実行してください。
