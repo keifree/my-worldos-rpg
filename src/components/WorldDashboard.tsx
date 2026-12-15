@@ -1,13 +1,30 @@
 "use client";
 
 import { useState } from "react";
-import { Cpu, Globe, KeyRound, Layers, Sparkles, Wand2 } from "lucide-react";
+import { Cpu, Globe, KeyRound, Layers, Lock, Sparkles, Wand2 } from "lucide-react";
 import { CenterStoryPanel } from "@/components/CenterStoryPanel";
 import { LeftStatusPanel } from "@/components/LeftStatusPanel";
 import { LoreModal } from "@/components/LoreModal";
 import { RightWorldPanel } from "@/components/RightWorldPanel";
 import { ScenarioGeneratorModal } from "@/components/ScenarioGeneratorModal";
-import { SaveData, SlotsRegistry, WorldLore } from "@/types/game";
+import {
+  createClientSlot,
+  createSlotExportPayload,
+  deleteClientSlot,
+  importClientJson,
+  renameClientSlot,
+  saveClientLore,
+  saveClientTurn,
+  switchClientSlot,
+} from "@/lib/clientStorage";
+import { createDefaultSaveData, DEFAULT_WORLD_LORE } from "@/lib/defaults";
+import {
+  PlayerStartConfig,
+  RECOMMENDED_MODELS,
+  SaveData,
+  SlotsRegistry,
+  WorldLore,
+} from "@/types/game";
 
 interface WorldDashboardProps {
   initialWorldLore: WorldLore;
@@ -15,6 +32,8 @@ interface WorldDashboardProps {
   initialSlotsRegistry: SlotsRegistry;
   apiKeyConfigured: boolean;
   activeModel: string;
+  passwordRequired: boolean;
+  onLock: () => void;
 }
 
 export function WorldDashboard({
@@ -23,38 +42,62 @@ export function WorldDashboard({
   initialSlotsRegistry,
   apiKeyConfigured,
   activeModel,
+  passwordRequired,
+  onLock,
 }: WorldDashboardProps) {
   const [worldLore, setWorldLore] = useState<WorldLore>(initialWorldLore);
   const [saveData, setSaveData] = useState<SaveData>(initialSaveData);
   const [slotsRegistry, setSlotsRegistry] =
     useState<SlotsRegistry>(initialSlotsRegistry);
+  const [selectedModel, setSelectedModel] = useState<string>(activeModel);
   const [isProcessing, setIsProcessing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [lastFailedAction, setLastFailedAction] = useState<string | null>(null);
   const [isLoreOpen, setIsLoreOpen] = useState(false);
   const [isGeneratorOpen, setIsGeneratorOpen] = useState(false);
 
   const activeSlotId = slotsRegistry.activeSlotId;
 
-  const handleSubmitAction = async (action: string) => {
+  const modelOptions = RECOMMENDED_MODELS.some((m) => m.id === activeModel)
+    ? RECOMMENDED_MODELS
+    : [{ id: activeModel, label: `${activeModel}（環境変数）` }, ...RECOMMENDED_MODELS];
+
+  const runTurnAction = async (action: string, modelOverride?: string) => {
+    const modelToUse = modelOverride ?? selectedModel;
     setError(null);
+    setNotice(null);
     setIsProcessing(true);
     try {
       const res = await fetch("/api/turn", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action, slotId: activeSlotId }),
+        body: JSON.stringify({
+          action,
+          worldLore,
+          saveData,
+          model: modelToUse,
+        }),
       });
+      if (res.status === 401) {
+        onLock();
+        return;
+      }
       const data = (await res.json()) as {
         saveData?: SaveData;
-        slotsRegistry?: SlotsRegistry;
+        fallbackNotice?: string;
         error?: string;
       };
       if (!res.ok || !data.saveData) {
         throw new Error(data.error || "ターン進行に失敗しました。");
       }
+      const nextRegistry = saveClientTurn(activeSlotId, data.saveData);
       setSaveData(data.saveData);
-      if (data.slotsRegistry) setSlotsRegistry(data.slotsRegistry);
+      setSlotsRegistry(nextRegistry);
+      if (data.fallbackNotice) setNotice(data.fallbackNotice);
+      setLastFailedAction(null);
     } catch (err) {
+      setLastFailedAction(action);
       setError(
         err instanceof Error ? err.message : "通信エラーが発生しました。"
       );
@@ -63,118 +106,150 @@ export function WorldDashboard({
     }
   };
 
-  const handleSwitchSlot = async (slotId: string) => {
+  const handleSubmitAction = async (action: string) => {
+    await runTurnAction(action);
+  };
+
+  const handleRetryLastAction = async () => {
+    if (!lastFailedAction) return;
+    await runTurnAction(lastFailedAction);
+  };
+
+  const handleSwitchToLiteAndRetry = async () => {
+    if (!lastFailedAction) return;
+    const liteModel = "gemini-3.5-flash-lite";
+    setSelectedModel(liteModel);
+    await runTurnAction(lastFailedAction, liteModel);
+  };
+
+  const handleSwitchSlot = (slotId: string) => {
     if (slotId === activeSlotId || isProcessing) return;
     setError(null);
-    setIsProcessing(true);
     try {
-      const res = await fetch("/api/slots", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ mode: "switch", slotId }),
-      });
-      const data = (await res.json()) as {
-        worldLore?: WorldLore;
-        saveData?: SaveData;
-        slotsRegistry?: SlotsRegistry;
-        error?: string;
-      };
-      if (!res.ok || !data.worldLore || !data.saveData || !data.slotsRegistry) {
-        throw new Error(data.error || "スロット切り替えに失敗しました。");
-      }
-      setWorldLore(data.worldLore);
-      setSaveData(data.saveData);
-      setSlotsRegistry(data.slotsRegistry);
+      const next = switchClientSlot(slotId);
+      setWorldLore(next.worldLore);
+      setSaveData(next.saveData);
+      setSlotsRegistry(next.registry);
     } catch (err) {
       setError(
         err instanceof Error
           ? err.message
           : "スロット切り替えに失敗しました。"
       );
-    } finally {
-      setIsProcessing(false);
     }
   };
 
   const handleGenerateScenario = async (params: {
     theme: string;
-    protagonistHint: string;
     tone: string;
     title: string;
+    playerConfig: PlayerStartConfig;
   }) => {
     setError(null);
-    const res = await fetch("/api/slots", {
+    const res = await fetch("/api/scenario", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         mode: "generate",
         theme: params.theme,
-        protagonistHint: params.protagonistHint,
         tone: params.tone,
-        title: params.title,
+        model: selectedModel,
+        playerConfig: params.playerConfig,
       }),
     });
+    if (res.status === 401) {
+      onLock();
+      return;
+    }
     const data = (await res.json()) as {
       worldLore?: WorldLore;
       saveData?: SaveData;
-      slotsRegistry?: SlotsRegistry;
+      fallbackNotice?: string;
       error?: string;
     };
-    if (!res.ok || !data.worldLore || !data.saveData || !data.slotsRegistry) {
+    if (!res.ok || !data.worldLore || !data.saveData) {
       throw new Error(data.error || "AIシナリオ生成に失敗しました。");
     }
-    setWorldLore(data.worldLore);
-    setSaveData(data.saveData);
-    setSlotsRegistry(data.slotsRegistry);
+    const created = createClientSlot({
+      title: params.title.trim() || data.worldLore.world_name,
+      worldLore: data.worldLore,
+      saveData: data.saveData,
+      activate: true,
+    });
+    setWorldLore(created.worldLore);
+    setSaveData(created.saveData);
+    setSlotsRegistry(created.registry);
+    if (data.fallbackNotice) setNotice(data.fallbackNotice);
   };
 
-  const handleCreateDefaultSlot = async () => {
+  const handleCustomStart = async (params: {
+    title: string;
+    useAI: boolean;
+    manualNarrative: string;
+    playerConfig: PlayerStartConfig;
+  }) => {
+    setError(null);
+    const res = await fetch("/api/scenario", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        mode: "custom_start",
+        worldLore,
+        referenceFactions: saveData.factions,
+        useAI: params.useAI,
+        model: selectedModel,
+        manualNarrative: params.manualNarrative,
+        playerConfig: params.playerConfig,
+      }),
+    });
+    if (res.status === 401) {
+      onLock();
+      return;
+    }
+    const data = (await res.json()) as {
+      worldLore?: WorldLore;
+      saveData?: SaveData;
+      fallbackNotice?: string;
+      error?: string;
+    };
+    if (!res.ok || !data.worldLore || !data.saveData) {
+      throw new Error(data.error || "カスタム開始に失敗しました。");
+    }
+    const defaultTitle = params.playerConfig.name?.trim()
+      ? `${data.worldLore.world_name}（${params.playerConfig.name.trim()}）`
+      : `${data.worldLore.world_name}（新規）`;
+
+    const created = createClientSlot({
+      title: params.title.trim() || defaultTitle,
+      worldLore: data.worldLore,
+      saveData: data.saveData,
+      activate: true,
+    });
+    setWorldLore(created.worldLore);
+    setSaveData(created.saveData);
+    setSlotsRegistry(created.registry);
+    if (data.fallbackNotice) setNotice(data.fallbackNotice);
+  };
+
+  const handleCreateDefaultSlot = () => {
     if (isProcessing) return;
     setError(null);
-    setIsProcessing(true);
-    try {
-      const res = await fetch("/api/slots", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ mode: "create_default" }),
-      });
-      const data = (await res.json()) as {
-        worldLore?: WorldLore;
-        saveData?: SaveData;
-        slotsRegistry?: SlotsRegistry;
-        error?: string;
-      };
-      if (!res.ok || !data.worldLore || !data.saveData || !data.slotsRegistry) {
-        throw new Error(data.error || "新規スロット作成に失敗しました。");
-      }
-      setWorldLore(data.worldLore);
-      setSaveData(data.saveData);
-      setSlotsRegistry(data.slotsRegistry);
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "新規スロット作成に失敗しました。"
-      );
-    } finally {
-      setIsProcessing(false);
-    }
+    const created = createClientSlot({
+      title: `${DEFAULT_WORLD_LORE.world_name}（新規）`,
+      worldLore: DEFAULT_WORLD_LORE,
+      saveData: createDefaultSaveData(),
+      activate: true,
+    });
+    setWorldLore(created.worldLore);
+    setSaveData(created.saveData);
+    setSlotsRegistry(created.registry);
   };
 
-  const handleRenameSlot = async (slotId: string, newTitle: string) => {
+  const handleRenameSlot = (slotId: string, newTitle: string) => {
     setError(null);
     try {
-      const res = await fetch("/api/slots", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ mode: "rename", slotId, title: newTitle }),
-      });
-      const data = (await res.json()) as {
-        slotsRegistry?: SlotsRegistry;
-        error?: string;
-      };
-      if (!res.ok || !data.slotsRegistry) {
-        throw new Error(data.error || "スロット名変更に失敗しました。");
-      }
-      setSlotsRegistry(data.slotsRegistry);
+      const nextRegistry = renameClientSlot(slotId, newTitle);
+      setSlotsRegistry(nextRegistry);
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "スロット名変更に失敗しました。"
@@ -182,44 +257,35 @@ export function WorldDashboard({
     }
   };
 
-  const handleDeleteSlot = async (slotId: string) => {
+  const handleDeleteSlot = (slotId: string) => {
     if (
       !window.confirm(
-        "選択したセーブスロットとロア設定を完全に削除しますか？"
+        "選択したセーブスロットとロア設定をブラウザから削除しますか？"
       )
     ) {
       return;
     }
     setError(null);
-    setIsProcessing(true);
     try {
-      const res = await fetch(
-        `/api/slots?slotId=${encodeURIComponent(slotId)}`,
-        { method: "DELETE" }
-      );
-      const data = (await res.json()) as {
-        worldLore?: WorldLore;
-        saveData?: SaveData;
-        slotsRegistry?: SlotsRegistry;
-        error?: string;
-      };
-      if (!res.ok || !data.worldLore || !data.saveData || !data.slotsRegistry) {
-        throw new Error(data.error || "スロット削除に失敗しました。");
-      }
-      setWorldLore(data.worldLore);
-      setSaveData(data.saveData);
-      setSlotsRegistry(data.slotsRegistry);
+      const next = deleteClientSlot(slotId);
+      setWorldLore(next.worldLore);
+      setSaveData(next.saveData);
+      setSlotsRegistry(next.registry);
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "スロット削除に失敗しました。"
       );
-    } finally {
-      setIsProcessing(false);
     }
   };
 
   const handleExportSave = () => {
-    const blob = new Blob([JSON.stringify(saveData, null, 2)], {
+    const activeMeta = slotsRegistry.slots.find((s) => s.id === activeSlotId);
+    const payload = createSlotExportPayload(
+      activeMeta?.title || worldLore.world_name,
+      worldLore,
+      saveData
+    );
+    const blob = new Blob([JSON.stringify(payload, null, 2)], {
       type: "application/json",
     });
     const url = URL.createObjectURL(blob);
@@ -235,25 +301,15 @@ export function WorldDashboard({
     try {
       const text = await file.text();
       const parsed = JSON.parse(text) as unknown;
-      const res = await fetch("/api/save", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          mode: "import",
-          slotId: activeSlotId,
-          saveData: parsed,
-        }),
-      });
-      const data = (await res.json()) as {
-        saveData?: SaveData;
-        slotsRegistry?: SlotsRegistry;
-        error?: string;
-      };
-      if (!res.ok || !data.saveData) {
-        throw new Error(data.error || "インポートに失敗しました。");
-      }
-      setSaveData(data.saveData);
-      if (data.slotsRegistry) setSlotsRegistry(data.slotsRegistry);
+      const result = importClientJson(activeSlotId, parsed);
+      if (result.worldLore) setWorldLore(result.worldLore);
+      setSaveData(result.saveData);
+      setSlotsRegistry(result.registry);
+      setNotice(
+        result.mode === "bundle"
+          ? "バックアップファイルを新しいスロットとして読み込みました。"
+          : "セーブデータを現在のスロットへ読み込みました。"
+      );
     } catch (err) {
       setError(
         err instanceof Error
@@ -263,7 +319,7 @@ export function WorldDashboard({
     }
   };
 
-  const handleResetSave = async () => {
+  const handleResetSave = () => {
     if (
       !window.confirm(
         "現在のセーブスロットを初期サンプル状態にリセットしますか？"
@@ -272,68 +328,29 @@ export function WorldDashboard({
       return;
     }
     setError(null);
-    setIsProcessing(true);
-    try {
-      const res = await fetch("/api/save", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ mode: "reset", slotId: activeSlotId }),
-      });
-      const data = (await res.json()) as {
-        saveData?: SaveData;
-        slotsRegistry?: SlotsRegistry;
-        error?: string;
-      };
-      if (!res.ok || !data.saveData) {
-        throw new Error(data.error || "リセットに失敗しました。");
-      }
-      setSaveData(data.saveData);
-      if (data.slotsRegistry) setSlotsRegistry(data.slotsRegistry);
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "リセットに失敗しました。"
-      );
-    } finally {
-      setIsProcessing(false);
-    }
+    const initial = createDefaultSaveData();
+    const nextRegistry = saveClientTurn(activeSlotId, initial);
+    setSaveData(initial);
+    setSlotsRegistry(nextRegistry);
   };
 
   const handleSaveLore = async (nextLore: WorldLore) => {
     setError(null);
-    const res = await fetch("/api/lore", {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ slotId: activeSlotId, worldLore: nextLore }),
-    });
-    const data = (await res.json()) as {
-      worldLore?: WorldLore;
-      slotsRegistry?: SlotsRegistry;
-      error?: string;
-    };
-    if (!res.ok || !data.worldLore) {
-      throw new Error(data.error || "ロアブックの保存に失敗しました。");
-    }
-    setWorldLore(data.worldLore);
-    if (data.slotsRegistry) setSlotsRegistry(data.slotsRegistry);
+    const nextRegistry = saveClientLore(activeSlotId, nextLore);
+    setWorldLore(nextLore);
+    setSlotsRegistry(nextRegistry);
   };
 
   const handleResetLore = async () => {
     setError(null);
-    const res = await fetch("/api/lore", {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ slotId: activeSlotId, reset: true }),
-    });
-    const data = (await res.json()) as {
-      worldLore?: WorldLore;
-      slotsRegistry?: SlotsRegistry;
-      error?: string;
-    };
-    if (!res.ok || !data.worldLore) {
-      throw new Error(data.error || "ロアブックの初期化に失敗しました。");
-    }
-    setWorldLore(data.worldLore);
-    if (data.slotsRegistry) setSlotsRegistry(data.slotsRegistry);
+    const nextRegistry = saveClientLore(activeSlotId, DEFAULT_WORLD_LORE);
+    setWorldLore(DEFAULT_WORLD_LORE);
+    setSlotsRegistry(nextRegistry);
+  };
+
+  const handleLogout = async () => {
+    await fetch("/api/auth", { method: "DELETE" });
+    onLock();
   };
 
   return (
@@ -355,7 +372,7 @@ export function WorldDashboard({
               </h1>
             </div>
             <p className="font-mono text-[10px] text-slate-400">
-              LOCAL JSON SIMULATION ENGINE · MULTI-SLOT READY
+              BROWSER LOCALSTORAGE ENGINE · VERCEL READY
             </p>
           </div>
         </div>
@@ -368,7 +385,7 @@ export function WorldDashboard({
               aria-label="セーブスロット切り替え"
               disabled={isProcessing}
               value={activeSlotId}
-              onChange={(e) => void handleSwitchSlot(e.target.value)}
+              onChange={(e) => handleSwitchSlot(e.target.value)}
               className="max-w-[190px] truncate bg-transparent text-xs font-medium text-slate-100 focus:outline-none"
             >
               {slotsRegistry.slots.map((slot) => (
@@ -390,13 +407,29 @@ export function WorldDashboard({
             className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/45 bg-emerald-950/50 px-3 py-1 text-[11px] font-semibold text-emerald-200 transition hover:border-emerald-400 hover:bg-emerald-900/60 disabled:opacity-50"
           >
             <Wand2 className="h-3.5 w-3.5 text-emerald-400" />
-            <span>AI新シナリオ</span>
+            <span>新シナリオ / 主人公作成</span>
           </button>
 
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-700/80 bg-slate-900 px-3 py-1 font-mono text-[11px] text-slate-300">
+          <div className="inline-flex items-center gap-1.5 rounded-full border border-slate-700/80 bg-slate-900 px-3 py-1 font-mono text-[11px] text-slate-300">
             <Cpu className="h-3.5 w-3.5 text-cyan-400" />
-            <span>MODEL: {activeModel}</span>
-          </span>
+            <select
+              aria-label="使用AIモデル選択"
+              disabled={isProcessing}
+              value={selectedModel}
+              onChange={(e) => setSelectedModel(e.target.value)}
+              className="bg-transparent font-mono text-[11px] text-slate-200 focus:outline-none"
+            >
+              {modelOptions.map((m) => (
+                <option
+                  key={m.id}
+                  value={m.id}
+                  className="bg-slate-900 text-slate-100"
+                >
+                  {m.label}
+                </option>
+              ))}
+            </select>
+          </div>
 
           <span
             className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 font-mono text-[11px] ${
@@ -417,6 +450,18 @@ export function WorldDashboard({
               </>
             )}
           </span>
+
+          {passwordRequired && (
+            <button
+              type="button"
+              onClick={() => void handleLogout()}
+              title="画面をロックする"
+              className="inline-flex items-center gap-1 rounded-full border border-slate-700/80 bg-slate-900 px-2.5 py-1 font-mono text-[11px] text-slate-300 transition hover:border-amber-500/60 hover:text-amber-300"
+            >
+              <Lock className="h-3 w-3" />
+              <span>ロック</span>
+            </button>
+          )}
         </div>
       </header>
 
@@ -432,6 +477,11 @@ export function WorldDashboard({
             apiKeyConfigured={apiKeyConfigured}
             isProcessing={isProcessing}
             error={error}
+            notice={notice}
+            canRetryLastAction={Boolean(lastFailedAction)}
+            onRetryLastAction={handleRetryLastAction}
+            onSwitchToLiteAndRetry={handleSwitchToLiteAndRetry}
+            onDismissNotice={() => setNotice(null)}
             onSubmitAction={handleSubmitAction}
           />
         </div>
@@ -465,12 +515,14 @@ export function WorldDashboard({
         />
       )}
 
-      {/* AI シナリオジェネレーターモーダル */}
+      {/* 新規シナリオ / 主人公設定モーダル */}
       {isGeneratorOpen && (
         <ScenarioGeneratorModal
           apiKeyConfigured={apiKeyConfigured}
+          currentWorldName={worldLore.world_name}
           onClose={() => setIsGeneratorOpen(false)}
           onGenerate={handleGenerateScenario}
+          onCustomStart={handleCustomStart}
         />
       )}
     </div>

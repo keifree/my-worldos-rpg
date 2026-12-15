@@ -91,7 +91,7 @@ export function LoreModal({
             <BookOpen className="h-5 w-5 text-cyan-400" />
             <div>
               <h2 className="text-sm font-bold text-slate-100">
-                ロアブック設定（./data/slots/{slotId}/lore.json）
+                ロアブック設定（ブラウザ保存 · {slotId}）
               </h2>
               <p className="text-xs text-slate-400">
                 世界観・GMルール・設定用語を編集して次のターンから反映できます

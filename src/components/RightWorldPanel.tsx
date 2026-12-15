@@ -295,10 +295,10 @@ export function RightWorldPanel({
       {/* システム管理パネル */}
       <div className="space-y-2 border-t border-slate-800/80 bg-slate-950/75 p-4">
         <p className="font-mono text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
-          Scenario & Save Data (./data/slots)
+          Scenario & Save (Browser Storage)
         </p>
 
-        {/* AIシナリオ生成ボタン */}
+        {/* 新シナリオ・主人公作成ボタン */}
         <button
           type="button"
           disabled={isProcessing}
@@ -306,7 +306,7 @@ export function RightWorldPanel({
           className="flex w-full items-center justify-center gap-2 rounded-lg border border-emerald-500/40 bg-emerald-950/35 px-3 py-2 text-xs font-semibold text-emerald-200 transition hover:border-emerald-400 hover:bg-emerald-900/45 disabled:opacity-50"
         >
           <Wand2 className="h-3.5 w-3.5 text-emerald-400" />
-          <span>AIで新シナリオを生成（新スロット）</span>
+          <span>新シナリオ / 主人公設定（新スロット）</span>
         </button>
 
         {/* ロアブック編集モーダルボタン */}

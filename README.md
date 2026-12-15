@@ -1,26 +1,27 @@
-# WorldOS // ローカル動作 AIシミュレーション・テキストRPG
+# WorldOS // AIシミュレーション・テキストRPG
 
-ローカル環境（`localhost`）のみで完結し、外部クラウドDBを使わず `./data/` 配下のローカルJSONファイルで「世界観設定」と「セーブデータ（世界状態）」を管理する WorldOS 風AIシミュレーション・テキストRPGです。
+外部クラウド DB を使わず、ブラウザ内の `localStorage` で「世界観設定」と「複数セーブスロット」を管理する WorldOS 風 AI シミュレーション・テキストRPG です。ローカル環境（`localhost`）だけでなく、**Vercel 無料プラン（Hobby）へそのままデプロイして Antigravity を起動せずにいつでも遊べる構成**に対応しています。
 
 ## 主な特徴
 
 - **1ターン＝1APIリクエスト設計**: `@google/genai` の Structured Outputs（`response_format` JSON Schema）により、物語描写・選択肢3件・更新された世界状態・ワールドニュース・ターン要約を単一リクエストで取得します。
 - **トークン最適化（コンテキスト制御）**: プロンプトには「世界観データ」「現在の世界状態」「過去ターン要約（直近15件）」「直近3ターンの詳細ログ」「今回の行動」のみを送信し、履歴肥大によるトークン爆発を防ぎます。
-- **複数セーブスロット対応**: `./data/slots/<slotId>/` 配下にスロットごとの `lore.json` と `save.json` を独立保存し、別々の世界線・シナリオを並行進行できます（旧 `./data/world_lore.json` / `./data/save_slot_1.json` からの自動移行にも対応）。
-- **AI シナリオジェネレーター**: テーマ・主人公イメージ・文体を入力するだけで、Gemini API が新しい世界観と Turn 1 の初期状態を自動構築し、新規スロットとして即プレイ開始できます。
-- **3カラム・ダッシュボードUI**:
-  - 左カラム（25%）: 日時・現在地・主人公リソース・スキル・勢力関係ゲージ・アクティブフラグ
-  - 中央カラム（50%）: 物語ログ（自動スクロール追従）・3つの行動選択肢・自由入力フォーム
-  - 右カラム（25%）: ワールドニュース＆SNS反応タイムライン・長期記憶タブ・スロット一覧/切替タブ・セーブ管理（出力/読込/初期化）・ロアブック編集モーダル
+- **ブラウザ保存（`localStorage`）＋ JSON バックアップ**:
+  - サーバー側へファイルを書き込まないステートレス API 構成のため、Vercel の読み取り専用環境でもそのまま動作します。
+  - 右下の「出力」ボタンで世界観＋セーブデータを 1 つの JSON ファイルとしてダウンロードでき、「読込」ボタンで別PC・別ブラウザへそのまま移行できます。
+  - ローカルに `./data/slots/` が存在する場合は、初回アクセス時に自動で `localStorage` へ初期データを取り込みます。
+- **簡易パスワード保護（`APP_ACCESS_PASSWORD`）**: 環境変数を設定するとアクセス認証画面が表示され、第三者による Gemini API キーの無断利用を防ぎます。
+- **複数セーブスロット & AI シナリオジェネレーター**: 主人公名・ペルソナ・ステータス・スキル・所持品・開始状況まで設定して複数シナリオを並行進行できます。
 
-## セットアップ手順
+## ローカル起動手順
 
-1. `.env.example` をコピーして `.env.local` を作成し、Google AI Studio で取得した API キーを設定します。
+1. `.env.example` をコピーして `.env.local` を作成します。
 
 ```env
 GEMINI_API_KEY=your_api_key_here
-# 使用モデル（省略時は gemini-4-hydrogen、必要に応じて変更可能）
-GEMINI_MODEL=gemini-4-hydrogen
+GEMINI_MODEL=gemini-3.5-flash-lite
+# ローカルのみなら空欄でも可
+APP_ACCESS_PASSWORD=
 ```
 
 2. 依存パッケージをインストールして開発サーバーを起動します。
@@ -30,12 +31,12 @@ npm install
 npm run dev
 ```
 
-3. ブラウザで `http://localhost:3000` を開きます。初回アクセス時に `./data/slots.json` と初期スロットデータが自動生成されます。
+## Vercel（無料プラン）へのデプロイ手順
 
-## プライベート GitHub リポジトリで別PCと同期する方法
-
-`.env.local` は `.gitignore` により除外されているため API キーは安全に保たれ、`./data/` 配下のセーブデータはそのまま同期できます。
-
-1. **初回のみ（メインPC）**: GitHub で **Private** リポジトリを作成し、このフォルダをコミット＆プッシュします。
-2. **別PCで初回起動**: `git clone <リポジトリURL>` 後、`npm install` と `.env.local` の作成を行い、`npm run dev` で起動します。
-3. **プレイ後の同期**: 遊んだ側のPCで `git add data/ && git commit -m "save" && git push`、遊ぶ前のPCで `git pull` を実行してください。
+1. GitHub に **Private（非公開）リポジトリ** を作成し、このプロジェクトをプッシュします（`.env.local` は `.gitignore` で除外されるため安全です）。
+2. [Vercel](https://vercel.com/) に GitHub アカウントでログインし、**「Add New...」→「Project」** から作成したリポジトリを Import します。
+3. **Environment Variables** に以下を設定して **Deploy** をクリックします：
+   - `GEMINI_API_KEY`: あなたの Gemini API キー
+   - `GEMINI_MODEL`: `gemini-3.5-flash-lite`（または `gemini-4-hydrogen`）
+   - `APP_ACCESS_PASSWORD`: **自分だけが知る任意のパスワード（必須推奨）**
+4. デプロイ完了後に発行される URL（`https://xxxx.vercel.app`）をブラウザやスマホで開き、設定したパスワードを入力すれば、Antigravity や自宅 PC を起動せずにいつでも遊べます。

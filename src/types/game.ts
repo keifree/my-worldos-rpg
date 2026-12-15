@@ -12,10 +12,12 @@ export interface WorldLore {
 
 export interface PlayerState {
   name: string;
+  persona?: string;
   location: string;
   status_summary: string;
   resources: Record<string, number>;
   skills: string[];
+  inventory?: string[];
 }
 
 export interface FactionState {
@@ -67,10 +69,12 @@ export interface GeminiTurnOutput {
     date_time: string;
     player: {
       name: string;
+      persona?: string;
       location: string;
       status_summary: string;
       resources: Array<{ key: string; value: number }>;
       skills: string[];
+      inventory?: string[];
     };
     factions: Array<{
       name: string;
@@ -112,10 +116,12 @@ export interface GeneratedScenarioOutput {
     date_time: string;
     player: {
       name: string;
+      persona?: string;
       location: string;
       status_summary: string;
       resources: Array<{ key: string; value: number }>;
       skills: string[];
+      inventory?: string[];
     };
     factions: Array<{
       name: string;
@@ -134,6 +140,24 @@ export interface GeneratedScenarioOutput {
   opening_choices: string[];
   turn_summary: string;
 }
+
+export interface PlayerStartConfig {
+  name?: string;
+  persona?: string;
+  status_summary?: string;
+  resources?: Array<{ key: string; value: number }>;
+  skills?: string[];
+  inventory?: string[];
+  location?: string;
+  date_time?: string;
+  starting_situation?: string;
+}
+
+export const RECOMMENDED_MODELS = [
+  { id: "gemini-4-hydrogen", label: "gemini-4-hydrogen（標準・バランス）" },
+  { id: "gemini-3.5-flash-lite", label: "gemini-3.5-flash-lite（高速・軽量）" },
+  { id: "gemini-3.1-flash-lite", label: "gemini-3.1-flash-lite（超軽量）" },
+] as const;
 
 export interface GameBootstrapResponse {
   worldLore: WorldLore;

@@ -2,6 +2,7 @@
 
 import {
   Activity,
+  Backpack,
   Clock,
   Coins,
   Cpu,
@@ -113,6 +114,15 @@ export function LeftStatusPanel({ saveData }: LeftStatusPanelProps) {
             <span className="mr-1.5 font-mono text-[10px] text-slate-400">STATUS:</span>
             {player.status_summary}
           </div>
+
+          {player.persona && (
+            <div className="rounded border border-cyan-500/20 bg-cyan-950/20 px-2.5 py-2 text-[11px] leading-relaxed text-slate-300">
+              <span className="mr-1.5 font-mono text-[10px] font-semibold text-cyan-400">
+                PERSONA:
+              </span>
+              {player.persona}
+            </div>
+          )}
         </section>
 
         {/* 所持リソース */}
@@ -159,6 +169,29 @@ export function LeftStatusPanel({ saveData }: LeftStatusPanelProps) {
               <span className="text-xs text-slate-500">習得スキルなし</span>
             )}
           </div>
+        </section>
+
+        {/* 所持品一覧 */}
+        <section className="space-y-2">
+          <div className="flex items-center gap-1.5 text-xs font-semibold tracking-wider text-slate-400 uppercase">
+            <Backpack className="h-3.5 w-3.5 text-emerald-400" />
+            <span>所持品 / インベントリ</span>
+          </div>
+          <ul className="space-y-1">
+            {(player.inventory ?? []).length > 0 ? (
+              (player.inventory ?? []).map((item, idx) => (
+                <li
+                  key={`${item}-${idx}`}
+                  className="flex items-center gap-2 rounded-md border border-emerald-500/20 bg-emerald-950/20 px-2.5 py-1.5 text-xs text-emerald-100"
+                >
+                  <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400" />
+                  <span className="leading-snug">{item}</span>
+                </li>
+              ))
+            ) : (
+              <li className="text-xs text-slate-500">所持品なし</li>
+            )}
+          </ul>
         </section>
 
         {/* 勢力状況・関係値ゲージ */}

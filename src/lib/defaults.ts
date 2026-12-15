@@ -49,6 +49,8 @@ export function createDefaultSaveData(): SaveData {
     date_time: "2028年4月1日 午前",
     player: {
       name: "カイト・サクラギ",
+      persona:
+        "冷静で現実主義な元企業保安員。情に流されすぎないが、一度受けた契約は裏切らない信条を持つ。",
       location: "下層区画ロアー・第7区画カフェ『ターミナル』",
       status_summary: "健康・警戒中（フリーランスの情報屋）",
       resources: {
@@ -57,6 +59,11 @@ export function createDefaultSaveData(): SaveData {
         信用度: 15,
       },
       skills: ["情報収集", "交渉術", "端末ハッキング（初級）"],
+      inventory: [
+        "暗号化データチップ（差出人不明）",
+        "N-Link端末（旧式カスタム）",
+        "防刃ロングコート",
+      ],
     },
     factions: {
       アイギス統合警備: {

@@ -18,6 +18,11 @@ interface CenterStoryPanelProps {
   apiKeyConfigured: boolean;
   isProcessing: boolean;
   error: string | null;
+  notice: string | null;
+  canRetryLastAction: boolean;
+  onRetryLastAction: () => Promise<void>;
+  onSwitchToLiteAndRetry: () => Promise<void>;
+  onDismissNotice: () => void;
   onSubmitAction: (action: string) => Promise<void>;
 }
 
@@ -26,6 +31,11 @@ export function CenterStoryPanel({
   apiKeyConfigured,
   isProcessing,
   error,
+  notice,
+  canRetryLastAction,
+  onRetryLastAction,
+  onSwitchToLiteAndRetry,
+  onDismissNotice,
   onSubmitAction,
 }: CenterStoryPanelProps) {
   const [input, setInput] = useState("");
@@ -137,12 +147,45 @@ export function CenterStoryPanel({
           </div>
         )}
 
+        {notice && (
+          <div className="flex items-center justify-between gap-3 rounded-xl border border-cyan-500/35 bg-cyan-950/30 px-3.5 py-2.5 text-xs text-cyan-200">
+            <span>{notice}</span>
+            <button
+              type="button"
+              onClick={onDismissNotice}
+              className="shrink-0 rounded px-2 py-0.5 text-[11px] text-cyan-300 hover:bg-cyan-900/50"
+            >
+              閉じる
+            </button>
+          </div>
+        )}
+
         {error && (
           <div className="flex items-start gap-2.5 rounded-xl border border-rose-500/40 bg-rose-950/40 p-3.5 text-xs text-rose-200">
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
-            <div className="space-y-1">
+            <div className="flex-1 space-y-2">
               <p className="font-semibold text-rose-300">エラーが発生しました</p>
               <p className="leading-relaxed">{error}</p>
+              {canRetryLastAction && (
+                <div className="flex flex-wrap gap-2 pt-1">
+                  <button
+                    type="button"
+                    disabled={isProcessing}
+                    onClick={() => void onRetryLastAction()}
+                    className="rounded-md border border-rose-400/50 bg-rose-900/50 px-2.5 py-1 text-[11px] font-semibold text-rose-100 hover:bg-rose-800/60 disabled:opacity-50"
+                  >
+                    同じ行動を再試行
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isProcessing}
+                    onClick={() => void onSwitchToLiteAndRetry()}
+                    className="rounded-md border border-cyan-400/50 bg-cyan-950/60 px-2.5 py-1 text-[11px] font-semibold text-cyan-200 hover:bg-cyan-900/60 disabled:opacity-50"
+                  >
+                    軽量モデル（gemini-3.5-flash-lite）へ切替えて再試行
+                  </button>
+                </div>
+              )}
             </div>
           </div>
         )}

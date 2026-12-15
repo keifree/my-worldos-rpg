@@ -1,17 +1,29 @@
 import { NextRequest, NextResponse } from "next/server";
+import { isRequestAuthenticated } from "@/lib/auth";
 import {
   generateTurnOutcome,
   normalizeFactionsArray,
   normalizeResourcesArray,
 } from "@/lib/gemini";
-import { readSaveData, readWorldLore, writeSaveData } from "@/lib/storage";
+import { validateSaveData, validateWorldLore } from "@/lib/validators";
 import { NewsItem, SaveData } from "@/types/game";
+
+export const maxDuration = 60;
 
 export async function POST(request: NextRequest) {
   try {
+    if (!(await isRequestAuthenticated())) {
+      return NextResponse.json(
+        { error: "認証が必要です。パスワードを入力してください。" },
+        { status: 401 }
+      );
+    }
+
     const body = (await request.json()) as {
       action?: string;
-      slotId?: string;
+      worldLore?: unknown;
+      saveData?: unknown;
+      model?: string;
     };
     const action = body.action?.trim();
 
@@ -22,12 +34,22 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const [worldLore, currentSave] = await Promise.all([
-      readWorldLore(body.slotId),
-      readSaveData(body.slotId),
-    ]);
+    if (!validateWorldLore(body.worldLore) || !validateSaveData(body.saveData)) {
+      return NextResponse.json(
+        { error: "送信されたワールドまたはセーブデータ形式が不正です。" },
+        { status: 400 }
+      );
+    }
 
-    const outcome = await generateTurnOutcome(worldLore, currentSave, action);
+    const worldLore = body.worldLore;
+    const currentSave = body.saveData;
+
+    const { outcome, usedModel, fallbackNotice } = await generateTurnOutcome(
+      worldLore,
+      currentSave,
+      action,
+      body.model
+    );
 
     const nextTurn = currentSave.turn + 1;
     const nextResources = normalizeResourcesArray(
@@ -61,6 +83,10 @@ export async function POST(request: NextRequest) {
       date_time: outcome.updated_state.date_time || currentSave.date_time,
       player: {
         name: outcome.updated_state.player.name || currentSave.player.name,
+        persona:
+          outcome.updated_state.player.persona?.trim() ||
+          currentSave.player.persona ||
+          "",
         location:
           outcome.updated_state.player.location || currentSave.player.location,
         status_summary:
@@ -74,6 +100,10 @@ export async function POST(request: NextRequest) {
           outcome.updated_state.player.skills?.length > 0
             ? outcome.updated_state.player.skills
             : currentSave.player.skills,
+        inventory:
+          outcome.updated_state.player.inventory ??
+          currentSave.player.inventory ??
+          [],
       },
       factions:
         Object.keys(nextFactions).length > 0
@@ -100,12 +130,11 @@ export async function POST(request: NextRequest) {
       ].slice(-30),
     };
 
-    const { registry } = await writeSaveData(updatedSave, body.slotId);
-
     return NextResponse.json({
       saveData: updatedSave,
-      slotsRegistry: registry,
       turnSummary: trimmedSummary,
+      usedModel,
+      fallbackNotice,
     });
   } catch (error) {
     console.error("Turn progression error:", error);
